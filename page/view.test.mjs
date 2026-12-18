@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pickFeatured, scoreTask } from '../scripts/rankings-lib.mjs';
+import { USD_CNY } from './currency.js';
 import {
   evidenceFootnote,
   budgetTask,
@@ -104,8 +105,9 @@ test('price formatting shows input and output per million tokens', () => {
 });
 
 test('price formatting converts to yuan at the mid rate', () => {
-  assert.equal(formatPrice({ input: 4, output: 20 }, 'cny'), '¥26.86 / ¥134.30');
-  assert.equal(formatPrice({ input: 0.15, output: 0.6 }, 'cny'), '¥1.01 / ¥4.03');
+  const yuan = (usd) => `¥${(usd * USD_CNY.rate).toFixed(2)}`;
+  assert.equal(formatPrice({ input: 4, output: 20 }, 'cny'), `${yuan(4)} / ${yuan(20)}`);
+  assert.equal(formatPrice({ input: 0.15, output: 0.6 }, 'cny'), `${yuan(0.15)} / ${yuan(0.6)}`);
   assert.equal(formatPrice({ input: 0, output: 0 }, 'cny'), '未标价');
   assert.equal(formatPrice(null, 'cny'), '未标价');
 });
@@ -159,9 +161,10 @@ test('task sorting puts higher recommendation scores first and unranked models l
 });
 
 test('recommendation copy joins rank phrases and the price sentence', () => {
+  const yuan = (usd) => `¥${(usd * USD_CNY.rate).toFixed(2)}`;
   assert.equal(
     recommendationSentence(['编程第 1', '写作第 3'], inputOutputPhrase({ input: 4, output: 20 }, 'cny')),
-    '编程第 1 · 写作第 3；输入 ¥26.86 / 输出 ¥134.30。',
+    `编程第 1 · 写作第 3；输入 ${yuan(4)} / 输出 ${yuan(20)}。`,
   );
   assert.equal(recommendationSentence(['编程第 1'], ''), '编程第 1。');
   assert.equal(inputOutputPhrase(null, 'cny'), '');

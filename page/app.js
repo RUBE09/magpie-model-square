@@ -76,6 +76,9 @@ const themeButtons = [...document.querySelectorAll('[data-theme-option]')];
 const currencyButtons = [...document.querySelectorAll('[data-currency]')];
 const rateNote = $('#rate-note');
 const rateDot = $('#rate-dot');
+const updateButton = $('#update-snapshot');
+const updateLabel = $('#update-snapshot-label');
+const updateStatus = $('#update-status');
 const PREFERENCES_KEY = 'magpie-model-square';
 const validLayouts = new Set(['grid', 'list']);
 const validThemes = new Set(['light', 'system', 'dark']);
@@ -113,6 +116,8 @@ const state = {
 
 // 用户自己改过之后，异步到达的宿主选项不再覆盖他的选择。
 let preferencesTouched = false;
+let hostOptions = {};
+let updateInFlight = false;
 
 snapshotDate.textContent = SNAPSHOT.fetched;
 
@@ -165,6 +170,7 @@ function flushOptionsWrite() {
   if (typeof options?.set !== 'function' || !queuedOptionsValue) return;
   const value = queuedOptionsValue;
   queuedOptionsValue = null;
+  hostOptions = { ...hostOptions, ...value };
   lastOptionsWriteAt = Date.now();
   try {
     const result = options.set(value);
@@ -175,7 +181,7 @@ function flushOptionsWrite() {
 }
 
 function persistPreferences() {
-  const value = { layout: state.layout, theme: state.theme, currency: state.currency };
+  const value = { ...hostOptions, layout: state.layout, theme: state.theme, currency: state.currency };
   try {
     globalThis.localStorage?.setItem(PREFERENCES_KEY, JSON.stringify(value));
   } catch {
@@ -201,6 +207,78 @@ function setPreference(name, value) {
 
 syncPreferenceControls();
 
+function showUpdateStatus(message, kind = '') {
+  if (!updateStatus) return;
+  updateStatus.textContent = message;
+  updateStatus.dataset.kind = kind;
+  updateStatus.hidden = !message;
+}
+
+async function updateSnapshot() {
+  if (updateInFlight) return;
+  const token = globalThis.__MODEL_SQUARE__?.token;
+  if (!token) {
+    showUpdateStatus('请从 Magpie 打开模型广场后再更新快照。', 'error');
+    return;
+  }
+  updateInFlight = true;
+  updateButton.disabled = true;
+  updateButton.classList.add('is-updating');
+  updateLabel.textContent = '更新中…';
+  showUpdateStatus('正在获取模型、价格、汇率和榜单…', 'working');
+  globalThis.magpie?.busy?.(true);
+  let succeeded = false;
+  try {
+    const response = await fetch('/api/update', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: '{}',
+      cache: 'no-store',
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || !payload?.ok) {
+      throw new Error(payload?.error || `更新失败（HTTP ${response.status}）`);
+    }
+    const summary = payload.summary;
+    const changes = summary.changes || {};
+    showUpdateStatus(
+      `已更新至 ${summary.snapshotDate}：${summary.models} 个模型、${summary.prices} 条价格；新增 ${changes.modelsAdded ?? 0}、移除 ${changes.modelsRemoved ?? 0}、价格变动 ${changes.pricesChanged ?? 0}。正在重新加载…`,
+      'success',
+    );
+    updateLabel.textContent = '已更新';
+    succeeded = true;
+    setTimeout(() => {
+      try {
+        globalThis.location.reload();
+      } catch {
+        // The new snapshot is already saved; reopening the page also shows it.
+      }
+    }, 900);
+  } catch (error) {
+    updateInFlight = false;
+    updateButton.disabled = false;
+    updateButton.classList.remove('is-updating');
+    updateLabel.textContent = '重试更新';
+    showUpdateStatus(error?.message || '更新失败，请稍后重试。', 'error');
+  } finally {
+    globalThis.magpie?.busy?.(false);
+  }
+}
+
+if (updateButton) {
+  updateButton.disabled = !globalThis.__MODEL_SQUARE__?.token;
+  updateButton.addEventListener('click', updateSnapshot);
+}
+
 // 沙盒页面里 localStorage 会抛 SecurityError，正式环境靠 magpie.options 持久化。
 async function loadHostPreferences() {
   const get = globalThis.magpie?.options?.get;
@@ -211,6 +289,7 @@ async function loadHostPreferences() {
   } catch {
     return;
   }
+  hostOptions = stored && typeof stored === 'object' ? stored : {};
   if (!stored || typeof stored !== 'object' || preferencesTouched) return;
   const next = {
     layout: validLayouts.has(stored.layout) ? stored.layout : state.layout,

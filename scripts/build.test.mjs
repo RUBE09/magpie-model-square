@@ -4,9 +4,12 @@ import { readFile, readdir } from 'node:fs/promises';
 import vm from 'node:vm';
 import { createHash } from 'node:crypto';
 import { Window } from 'happy-dom';
+import { CATALOG, SNAPSHOT } from '../page/catalog.js';
+import { RANKINGS } from '../page/rankings.js';
 
 const page = new URL('../page/', import.meta.url);
-const html = await readFile(new URL('index.html', page), 'utf8');
+const bootHtml = await readFile(new URL('index.html', page), 'utf8');
+const html = await readFile(new URL('view.html', page), 'utf8');
 const bundle = await readFile(new URL('app.bundle.js', page), 'utf8');
 
 test('published page uses a deferred classic script with all runtime imports bundled', async () => {
@@ -15,6 +18,8 @@ test('published page uses a deferred classic script with all runtime imports bun
     ...(await readdir(new URL('icons/', page))).filter((name) => name.endsWith('.svg')).sort().map((name) => `icons/${name}`)];
   for (const file of inputs) hash.update(await readFile(new URL(file, page)));
   assert.ok(bundle.includes(`// Sources SHA256: ${hash.digest('hex')}`), '页面源码或数据已变化，请先 npm run build');
+  assert.match(bootHtml, /_magpie\/bridge\.js/);
+  assert.match(bootHtml, /src="boot\.js"/);
   assert.match(html, /<script defer src="app\.bundle\.js"><\/script>/);
   assert.doesNotMatch(html, /type="module"/);
   assert.doesNotThrow(() => new vm.Script(bundle));
@@ -29,10 +34,11 @@ test('bundled page renders data and interactive boards without storage, network 
     window.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ''));
     await window.eval(bundle);
     const document = window.document;
-    assert.match(document.querySelector('#result-count').textContent, /614/);
+    assert.match(document.querySelector('#result-count').textContent, new RegExp(String(CATALOG.length)));
     assert.equal(document.querySelectorAll('.model-card').length, 40);
     assert.equal(document.querySelectorAll('.recommend-board').length, 3);
-    assert.equal(document.querySelector('#snapshot-date').textContent, '2026-11-14');
+    assert.equal(document.querySelector('#snapshot-date').textContent, SNAPSHOT.fetched);
+    assert.equal(document.querySelector('#update-snapshot').disabled, true);
     // 单色品牌图标必须是带路径的内联 SVG，不再依赖外部 mask 请求。
     for (const prefix of ['openai/', 'moonshotai/']) {
       const svg = document.querySelector(`.board-row[data-id^="${prefix}"] svg.logo-glyph`);
@@ -46,7 +52,6 @@ test('bundled page renders data and interactive boards without storage, network 
     assert.equal(document.documentElement.dataset.msTheme, 'dark');
     assert.equal(document.querySelector('svg.logo-glyph').getAttribute('fill'), 'currentColor');
     document.querySelector('[data-theme-option="light"]').click();
-    const { CATALOG } = await import('../page/catalog.js');
     const search = document.querySelector('#search');
     for (const lab of ['openai', 'moonshotai', 'xai', 'ai21', 'inception', 'liquid', 'reflection', 'thinkingmachines', 'xiaomi']) {
       const model = CATALOG.find((m) => m.id.startsWith(`${lab}/`));
@@ -60,9 +65,80 @@ test('bundled page renders data and interactive boards without storage, network 
     document.querySelector('[data-budget-index="0"]').click();
     assert.equal(document.querySelector('[data-budget-index="0"]').getAttribute('aria-pressed'), 'true');
     document.querySelector('[data-action="show-task"][data-task="frontend"]').click();
-    assert.match(document.querySelector('#result-count').textContent, /112/);
+    assert.match(document.querySelector('#result-count').textContent, new RegExp(String(RANKINGS.tasks.frontend.models.length)));
     document.querySelector('.board-row').click();
     assert.equal(document.querySelector('#model-modal').hidden, false);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
+test('update button makes one explicit POST and renders the update summary', async () => {
+  const window = new Window({ url: 'http://127.0.0.1:4389/', settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true } });
+  const calls = [];
+  try {
+    Object.defineProperty(window, 'localStorage', { get() { throw new window.DOMException('Opaque sandbox origin', 'SecurityError'); } });
+    window.__MODEL_SQUARE__ = { token: 'test-token' };
+    window.fetch = async (url, init) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            ok: true,
+            summary: {
+              snapshotDate: '2099-01-02',
+              models: 888,
+              prices: 777,
+              changes: { modelsAdded: 3, modelsRemoved: 1, pricesChanged: 4 },
+            },
+          };
+        },
+      };
+    };
+    window.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ''));
+    await window.eval(bundle);
+    assert.equal(calls.length, 0);
+    const button = window.document.querySelector('#update-snapshot');
+    assert.equal(button.disabled, false);
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, '/api/update');
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer test-token');
+    assert.equal(button.disabled, true);
+    assert.match(window.document.querySelector('#update-status').textContent, /已更新至 2099-01-02/);
+    assert.match(window.document.querySelector('#update-status').textContent, /新增 3、移除 1、价格变动 4/);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
+test('failed update keeps the old page, shows the error and allows retry', async () => {
+  const window = new Window({ url: 'http://127.0.0.1:4389/', settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true } });
+  let calls = 0;
+  try {
+    Object.defineProperty(window, 'localStorage', { get() { throw new window.DOMException('Opaque sandbox origin', 'SecurityError'); } });
+    window.__MODEL_SQUARE__ = { token: 'test-token' };
+    window.fetch = async () => {
+      calls++;
+      return { ok: false, status: 500, async json() { return { ok: false, error: '上游暂时不可用，保留原快照。' }; } };
+    };
+    window.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ''));
+    await window.eval(bundle);
+    const before = window.document.querySelector('#snapshot-date').textContent;
+    const button = window.document.querySelector('#update-snapshot');
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(calls, 1);
+    assert.equal(button.disabled, false);
+    assert.equal(window.document.querySelector('#update-snapshot-label').textContent, '重试更新');
+    assert.equal(window.document.querySelector('#update-status').dataset.kind, 'error');
+    assert.match(window.document.querySelector('#update-status').textContent, /上游暂时不可用/);
+    assert.equal(window.document.querySelector('#snapshot-date').textContent, before);
+    assert.equal(window.document.querySelectorAll('.model-card').length, 40);
   } finally {
     await window.happyDOM.close();
   }

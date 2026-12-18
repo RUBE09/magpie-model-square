@@ -24,7 +24,7 @@ async function main() {
   const source = await readFile(new URL('catalog.js', page), 'utf8');
   const line = source.split('\n').find((s) => s.startsWith('export const CATALOG = '));
   if (!line) throw new Error('目录缺少 CATALOG。');
-  const catalog = JSON.parse(line.slice('export const CATALOG = '.length).replace(/;$/, ''));
+  const catalog = JSON.parse(line.slice('export const CATALOG = '.length).replace(/;\s*$/, ''));
   const key = process.env.AA_API_KEY || process.env.ARTIFICIAL_ANALYSIS_API_KEY;
   // 已配置官方 Key 时，认证或网络失败直接报错，不静默切换渠道。
   if (!key) console.warn('未配置 AA_API_KEY：使用 OpenRouter 转发的 AA Intelligence Index；转发源未提供指数版本与评测日期。');

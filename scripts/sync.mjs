@@ -217,7 +217,7 @@ function parseCatalog(source) {
   const line = source.split('\n').find((item) => item.startsWith('export const CATALOG = '));
   if (!line) return [];
   try {
-    return JSON.parse(line.slice('export const CATALOG = '.length).replace(/;$/, ''));
+    return JSON.parse(line.slice('export const CATALOG = '.length).replace(/;\s*$/, ''));
   } catch {
     return [];
   }

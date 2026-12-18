@@ -1,7 +1,7 @@
 {
   "name": "magpie-model-square",
   "version": "0.1.2",
-  "description": "Compare AI models by capability, web generation and budget, fully offline in Magpie.",
+  "description": "Compare AI models by capability, web generation and budget, with an offline snapshot and explicit manual refresh in Magpie.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -10,14 +10,17 @@
   "homepage": "https://github.com/QAyong/magpie-model-square#readme",
   "bugs": "https://github.com/QAyong/magpie-model-square/issues",
   "type": "module",
+  "main": "service.js",
   "scripts": {
     "build": "bun scripts/build.mjs",
     "prepack": "npm run build",
     "sync": "node scripts/sync.mjs",
     "sync:rankings": "node scripts/sync-rankings.mjs",
-    "test": "node --test page/view.test.mjs scripts/aa-rankings.test.mjs scripts/frontend-rankings.test.mjs scripts/build.test.mjs"
+    "test": "node --test page/view.test.mjs scripts/aa-rankings.test.mjs scripts/frontend-rankings.test.mjs scripts/build.test.mjs scripts/service.test.mjs"
   },
   "files": [
+    "service.js",
+    "scripts",
     "page",
     "README.md",
     "LICENSE",
@@ -37,13 +40,20 @@
         "zh": "模型广场"
       },
       "file": "page/index.html",
-      "icon": "page/icon.svg"
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 4389,
+        "option": "port"
+      }
+    },
+    "options": {
+      "port": 4389
     },
     "permissions": [],
     "name": "模型广场",
     "summary": {
-      "en": "Compare AI model capabilities, web generation and budget. Explore pricing, context and modalities, fully offline.",
-      "zh": "比较 AI 模型的综合能力、网页表现与预算成本，查看价格、上下文和模态。完全离线。"
+      "en": "Compare AI model capabilities, web generation and budget. Explore pricing, context and modalities offline; refresh the snapshot only when you click the update button.",
+      "zh": "比较 AI 模型的综合能力、网页表现与预算成本，查看价格、上下文和模态。离线浏览；只在点击更新按钮时刷新快照。"
     },
     "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSI+CiAgPGcgc3Ryb2tlPSIjNGY0NmU1IiBzdHJva2Utd2lkdGg9IjIuMiI+CiAgICA8cmVjdCB4PSIyLjc1IiB5PSIyLjc1IiB3aWR0aD0iNy4yNSIgaGVpZ2h0PSI3LjI1IiByeD0iMS43NSIvPgogICAgPHJlY3QgeD0iMi43NSIgeT0iMTQiIHdpZHRoPSI3LjI1IiBoZWlnaHQ9IjcuMjUiIHJ4PSIxLjc1Ii8+CiAgICA8cmVjdCB4PSIxNCIgeT0iMTQiIHdpZHRoPSI3LjI1IiBoZWlnaHQ9IjcuMjUiIHJ4PSIxLjc1Ii8+CiAgPC9nPgogIDxyZWN0IHg9IjEyLjkiIHk9IjEuNjUiIHdpZHRoPSI5LjQ1IiBoZWlnaHQ9IjkuNDUiIHJ4PSIyLjg1IiBmaWxsPSIjODE4Y2Y4Ii8+Cjwvc3ZnPgo="
   },

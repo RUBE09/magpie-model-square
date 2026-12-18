@@ -1,12 +1,14 @@
 # 模型广场
 
-Magpie 沙盒页面插件。概览、数量和进度见 `README.md`。
+Magpie 页面插件，带只在本机回环监听的手动更新服务。概览、数量和进度见 `README.md`。
 
 ## Key Files & Routing
 
 - `README.md` — 人类可读的状态和文件索引
 - `page/view.js` — 改筛选、排序、价格或上下文字符串时先读
 - `page/app.js` — 改卡片、复制按钮、图标、种类标签、布局、主题或下拉时先读
+- `page/index.html`、`page/boot.js` — Magpie 插件入口与到本地服务的引导；真正的界面在 `page/view.html`
+- `page/bridge.js` — 从 Magpie vendored 的页面桥接（MIT）；不要自行改写协议
 - `page/catalog.js` — 模型事实和 `category`；单行大对象，用脚本查询，不要整文件通读
 - `page/prices.js` — 标价；没有条目时页面显示「未标价」
 - `page/currency.js` — 人民币汇率中间价；由同步脚本写入，没网时可以手改
@@ -14,8 +16,10 @@ Magpie 沙盒页面插件。概览、数量和进度见 `README.md`。
 - `scripts/sync.mjs` — 拉取 models.dev 模型与价格、中国货币网中间价，重写上面三个数据文件
 - `scripts/sync-rankings.mjs` — 同步 AA Intelligence Index 综合能力榜。配置 `AA_API_KEY`（或 `ARTIFICIAL_ANALYSIS_API_KEY`）时用官方免费分页 API；未配置时用 OpenRouter 转发，并注明渠道。`scripts/aa-rankings.mjs` 负责匹配与排序；旧 Coding Index 已停更，不再回退使用旧编程榜。
 - `scripts/frontend-rankings.mjs` — 同步 OpenRouter 转发的 Design Arena `models/website` 原始 Elo；不要混入 Agent、游戏、3D 或整体设计分。性价比榜由 `page/view.js` 的 `budgetTask` 按本地标价、3:1 输入输出与预算计算，按 AA 原始分排序；不同榜单分数不可混排。
-- `package.json` — 清单：`magpie.page`、`magpie.icon/name/summary`，`permissions` 为空
-- `LICENSE`、`THIRD-PARTY-NOTICES.md` — MIT 正文，以及 models.dev 与中间价的来源声明
+- `service.js` — 回环静态页面与 `POST /api/update`；严格 Host/Origin 校验、Bearer token、单次更新锁
+- `scripts/manual-update.mjs` — 只由按钮触发：临时目录执行同步/构建/校验，成功后原子发布，失败不改当前快照
+- `package.json` — 清单：`main`、`magpie.page.service`、`magpie.options.port` 与页面/图标字段；`permissions` 仍为空
+- `LICENSE`、`THIRD-PARTY-NOTICES.md` — MIT 正文，以及 Magpie bridge、models.dev 与中间价的来源声明
 
 ## Commands
 
@@ -32,10 +36,15 @@ Magpie 沙盒页面插件。概览、数量和进度见 `README.md`。
 | `node scripts/sync-rankings.mjs --dry-run` | 只打印榜单会收进哪些模型 |
 | `node --test scripts/aa-rankings.test.mjs` | 官方分页、版本一致性、匹配与原始分 |
 | `node --test scripts/frontend-rankings.test.mjs` | 网页 Elo 来源、范围和目录匹配 |
+| `node --test scripts/service.test.mjs` | 打开/未授权不触发更新、单次 POST、并发锁与失败不改快照 |
+| `node --test scripts/build.test.mjs` | 构建新鲜度、启动无自动联网、按钮只发一次显式 POST |
 
 ## Gotchas & Red Lines
 
-- `permissions` 为空，页面运行时不能联网。改模型或价格只能重写 `page/catalog.js` 和 `page/prices.js`，正常路径是跑 `node scripts/sync.mjs`。改榜单只能重写 `page/rankings.js`，正常路径是跑 `node scripts/sync-rankings.mjs`。
+- 用户要求：更新只能由页面右上角按钮在点击时触发。正常打开页面、服务启动、浏览器空闲或定时等待都不得联网抓取或自动更新；不要添加定时器、启动时检查更新、轮询、Magpie autoupdate 或后台队列。只有 `POST /api/update` 能启动一次同步。
+- 页面沙盒不能直接联网；不要给它加任意代理或绕过沙盒。`service.js` 是唯一受支持的回环例外，只绑定 `127.0.0.1`，校验 Host/Origin 与随机 Bearer token，并且只暴露静态资源和更新接口。`permissions` 保持为空，页面不读取 Magpie 数据。
+- 同步必须先在工作目录外的临时副本运行 `scripts/sync.mjs` → `scripts/sync-rankings.mjs` → `scripts/build.mjs`，校验成功后才替换生成文件；任何一步失败必须保留当前快照。不要将更新改成直接写 live 文件或在页面里执行命令。
+- 页面默认端口 4389（`magpie.options.port`）；修改端口需同时更新 boot 与服务默认值/清单。服务页面仍通过 vendored `page/bridge.js` 对接 Magpie 主题与 `magpie.options`，持久化偏好时必须保留 `hostOptions` 里的其他字段（如 `port`）。
 - 人民币价是 `page/currency.js` 里的中间价乘出来的估算值，不是厂商报价；改汇率要同时改 `rate` 和 `asOf`，文案里的日期是手写的（同步脚本会写对）。
 - `category` 只按 models.dev 的 `type`：`image`、`video`、`speech` 与 `realtime`→`speech`、`transcription`、`embedding`、`reranking`→`rerank`，其余→`chat`。能看图的对话模型仍是 `chat`。
 - 「多模态」只加在 `chat` 上，且输入或输出含 `text` 以外的模态。
@@ -49,6 +58,6 @@ Magpie 沙盒页面插件。概览、数量和进度见 `README.md`。
 - 布局、主题、币种在正式环境存 `magpie.options`：`get()` 读、`set(单个对象)` 写，每秒最多一次；沙盒里 `localStorage` 抛 `SecurityError`，只能当浏览器预览的兜底。任务筛选、`sort=task` 和展开的卡片不写入 `magpie.options`。
 - 不要往 `<html>` 写 `data-theme`，那是 bridge 的属性；页面用自己的 `data-ms-theme`，`system` 时跟随 `magpie.theme.dark` 或系统配色。
 - 沙盒里 `navigator.clipboard` 会以 `NotAllowedError` 拒绝，复制必须保留 `document.execCommand('copy')` 回退。
-- 发布页必须用 `<script defer src="app.bundle.js">` 加载经典脚本。`app.js` 与数据仍是开发模块，运行 `npm run build`（需 Bun）内联所有依赖与榜单；修改页面 JS 或数据后必须重建并提交 `page/app.bundle.js`，因为 GitHub 安装不会替你构建。`scripts/build.test.mjs` 校验构建新鲜度、经典脚本格式，以及禁止联网/存储的启动、预算和详情交互。
+- 发布页必须用 `<script defer src="app.bundle.js">` 加载经典脚本。`app.js` 与数据仍是开发模块，运行 `npm run build`（需 Bun）内联所有依赖与榜单；修改页面 JS 或数据后必须重建并提交 `page/app.bundle.js`，因为 GitHub 安装不会替你构建。`scripts/build.test.mjs` 校验构建新鲜度、经典脚本格式、启动不联网，以及点击按钮后才 POST 的交互。
 - `magpie.icon` 只接 https 地址或 data URI，现在是内联的 base64 SVG；换图标要重新生成。
 - 未获明确要求时，不要执行 `magpie plugin add`，不要推送或发布。
